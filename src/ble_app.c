@@ -203,7 +203,7 @@ static int on_host_event(u32 h, u8 *para, int n)
 static void on_suspend_exit(u8 e, u8 *p, int n)
 {
     (void)e; (void)p; (void)n;
-    rf_set_power_level_index(RF_POWER_P0dBm);   /* 每次从 suspend 醒来重设发射功率 */
+    rf_set_power_level_index(RF_POWER_N3p03dBm);  /* 每次从 suspend 醒来重设发射功率 */
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
@@ -269,7 +269,7 @@ void ble_app_init(void)
     blc_ll_setAdvParam(CFG_ADV_INTERVAL, CFG_ADV_INTERVAL,
                        ADV_TYPE_CONNECTABLE_UNDIRECTED, OWN_ADDRESS_PUBLIC,
                        0, NULL, BLT_ENABLE_ADV_ALL, ADV_FP_NONE);
-    rf_set_power_level_index(RF_POWER_P0dBm);
+    rf_set_power_level_index(RF_POWER_N3p03dBm);  /* 广播功率降到 -3dBm：尖峰电流减半，靠近对时够用 */
 
     /* ── 功率管理 ─────────────────────────────────────────────────────── */
     /* mask 的每一位表示"这种活动期间允许进 suspend"。我们是纯从机：
@@ -281,5 +281,10 @@ void ble_app_init(void)
     blc_pm_setSleepMask(PM_SLEEP_LEG_ADV | PM_SLEEP_ACL_SLAVE);
     blc_ll_registerTelinkControllerEventCallback(BLT_EV_FLAG_SUSPEND_EXIT, &on_suspend_exit);
 
+#if (CFG_DIAG_ADV_OFF)
+    /* 诊断模式：关广播，把 BLE 耗电变量拿掉，测纯睡眠底电流 */
+    blc_ll_setAdvEnable(BLC_ADV_DISABLE);
+#else
     blc_ll_setAdvEnable(BLC_ADV_ENABLE);
+#endif
 }
