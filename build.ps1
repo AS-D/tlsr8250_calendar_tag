@@ -11,6 +11,9 @@
 
 param(
     [switch]$Clean,
+    [switch]$MinRefresh,     # 最小刷屏 v4：复用断电版完整框架，只刷三色条
+    [switch]$MinRefreshV5,   # 最小刷屏 v5：v3 裸框架，仅把断电 500ms 改 2000ms
+    [switch]$MinRefreshPoll, # 最小刷屏 v6：v4 完整框架，仅把 BUSY 等待改纯轮询
     [string]$Sdk = ""        # SDK 根目录，默认 ..\tc_ble_sdk\tc_ble_sdk
 )
 
@@ -21,8 +24,9 @@ $root   = Split-Path -Parent $MyInvocation.MyCommand.Path
 if (-not $Sdk) { $Sdk = Join-Path $root "..\tc_ble_sdk\tc_ble_sdk" }
 $sdk    = (Resolve-Path $Sdk).Path
 $objdir = Join-Path $root "out\obj"
-$elf    = Join-Path $root "out\calendar_tag.elf"
-$bin    = Join-Path $root "out\calendar_tag.bin"
+$suffix = if ($MinRefreshPoll) { "_minpoll" } elseif ($MinRefreshV5) { "_minv5" } elseif ($MinRefresh) { "_minrefresh" } else { "" }
+$elf    = Join-Path $root "out\calendar_tag$suffix.elf"
+$bin    = Join-Path $root "out\calendar_tag$suffix.bin"
 $cfg    = Join-Path $root "src\app_cfg.h"
 
 if (-not (Test-Path "$TC32\tc32-elf-gcc.exe")) { throw "找不到 TC32 工具链: $TC32" }
@@ -116,6 +120,9 @@ $CFLAGS = @(
     "-I$($sdk)\drivers\B85", "-I$($sdk)\common",
     "-DCHIP_TYPE=CHIP_TYPE_825x",
     "-DBUILD_EPOCH=$epoch",
+    "-DCFG_MIN_REFRESH=$(if ($MinRefresh -or $MinRefreshV5 -or $MinRefreshPoll) { 1 } else { 0 })",
+    "-DCFG_MIN_V5=$(if ($MinRefreshV5) { 1 } else { 0 })",
+    "-DCFG_MIN_POLL=$(if ($MinRefreshPoll) { 1 } else { 0 })",
     # 关键：强制预包含本工程自己的配置头，替代 demo 的 app_config.h
     "-include", $cfg,
     "-Wall", "-O2", "-fpack-struct", "-fshort-enums",

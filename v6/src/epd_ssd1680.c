@@ -172,6 +172,13 @@ void EPD_InitGpio(void)
 #if EPD_USE_PWR_PIN
     gpio_set_func(EPD_PIN_PWR, AS_GPIO);
     gpio_set_output_en(EPD_PIN_PWR, 1);
+#if EPD_PWR_PULSE_ON_INIT
+    /* 先断电再上电，给升压轨一次 POR。实测 PB1 常低时 D152 只有 2.7V、屏
+     * 刷不出；断电重上电能冲到 20V。这里用一段短暂的断电脉冲复现那个
+     * 上电沿，让 boost 起振，之后保持常低。*/
+    gpio_write(EPD_PIN_PWR, !EPD_PWR_ACTIVE_LEVEL);
+    EPD_DELAY_MS(EPD_PWR_PULSE_MS);
+#endif
     /* P-channel LOW = rail ON.  Give the boost (L150/D150/D151) time to
      * charge C153 before the controller is reset / addressed. */
     gpio_write(EPD_PIN_PWR, EPD_PWR_ACTIVE_LEVEL);
@@ -199,6 +206,23 @@ void EPD_Init(void)
     EPD_WriteCmd(0x12);
     EPD_DELAY_MS(10);
     EPD_WaitBusy(EPD_BUSY_TIMEOUT_MS);
+
+#if CFG_ATC_BOOST_INIT
+    /* ── ATC_TLSR_Paper 三色屏升压初始化（我们此前完全缺失）─────────────
+     * 参考 epd_bwr_213.c:150-197，bwr_350 / bwy_350 / ice 同样有这一段。
+     * 0x0C 是 Booster Soft Start，直接配 charge pump 的 4 个驱动参数；
+     * 不发它，屏控内部升压不起振，D152 只有电池电压 2.7V。断电 POR 版
+     * 之所以碰巧能刷，是因为 POR 后这些寄存器落在了可用默认值上。*/
+    EPD_WriteCmd(0x74); EPD_WriteData(0x54);   /* Analog Block control   */
+    EPD_WriteCmd(0x7E); EPD_WriteData(0x3B);   /* Digital Block control  */
+    EPD_WriteCmd(0x0C);                        /* Booster soft start     */
+    EPD_WriteData(0x8B);
+    EPD_WriteData(0x9C);
+    EPD_WriteData(0x96);
+    EPD_WriteData(0x0F);
+    EPD_WriteCmd(0x21); EPD_WriteData(0x00);   /* Display update control */
+    EPD_WriteData(0x80);
+#endif
 
     /* ------------------------------------------------------------------
      * 当前配置（v3）刻意保持与上一版逐条一致，只多了一个屏幕上的 V3 标记。
@@ -242,6 +266,16 @@ void EPD_Init(void)
     EPD_WriteCmd(0x18);
     EPD_WriteData(0x80);
 
+#if CFG_ATC_BOOST_INIT
+    /* ATC epd_bwr_213.c:199-211 的预热刷新：0x22=0xB1 + 0x20。
+     * 这一步会让 charge pump 先跑一次波形（不传图像），是把升压轨
+     * 从 2.7V 拉到 ~20V 的触发动作。ATC 在正式写 RAM 前必做。*/
+    EPD_WriteCmd(0x22);
+    EPD_WriteData(0xB1);
+    EPD_WriteCmd(0x20);
+    EPD_WaitBusy(EPD_BUSY_TIMEOUT_MS);
+    EPD_DELAY_MS(5);
+#endif
 
 }
 
@@ -290,9 +324,11 @@ void EPD_DeInit(void)
     EPD_WriteData(0x01);
     EPD_DELAY_MS(2);           /* let 0x10 land before cutting the rail */
 
-#if EPD_USE_PWR_PIN
+#if EPD_USE_PWR_PIN && !EPD_PWR_LATCH_LOW
     /* P-channel HIGH = rail OFF: kill the whole boost, not just the
-     * controller's deep sleep.  This is the big idle-current saving. */
+     * controller's deep sleep.  This is the big idle-current saving.
+     * EPD_PWR_LATCH_LOW=1（原厂行为）时不执行：PB1 初始化拉低后保持低，
+     * 只靠 0x10 让屏控进 deep sleep，不再切断升压轨。 */
     gpio_write(EPD_PIN_PWR, !EPD_PWR_ACTIVE_LEVEL);
 #endif
 }

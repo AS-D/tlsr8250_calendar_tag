@@ -107,7 +107,9 @@
 /*---------------------------------------------------------------------------*/
 #define EPD_SPI_DELAY_US    2      /* >1us; bit-bang half-period               */
 #define EPD_RESET_PULSE_MS  10
-#define EPD_BUSY_TIMEOUT_MS 3000     /* wait long enough for a full refresh   */
+#define EPD_BUSY_TIMEOUT_MS 30000    /* 三色全刷 15~26s，原厂 0x9BFC 的等待
+                                      窗口也是 30s 量级。3s 会在刷到一半时
+                                      退出并把屏打断 */
 
 /* Panel driver output / VCOM. Default matches the reverse-engineered stream.
  * 0x28,0x01 -> 296 gate lines in ATC ref; 0x2C,0x00-> 44? see note in README. */

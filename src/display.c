@@ -33,8 +33,12 @@ static int wait_refresh_settle(void)
         }
         WaitMs(1);
         total++;
-        /* 这 2 秒同样把 BLE 栈推一下，别让广播时序在这儿再断一次 */
+#if !CFG_REFRESH_RF_OFF
+        /* 这 2 秒同样把 BLE 栈推一下，别让广播时序在这儿再断一次。
+         * CFG_REFRESH_RF_OFF=1 时故意不推：刷屏全程 RF 静默，避免发射
+         * 尖峰抬高刷屏峰值电流（照 v6 最小刷屏版的做法）。*/
         if ((total % 50) == 0) EPD_Pump();
+#endif
     }
     return total;
 }

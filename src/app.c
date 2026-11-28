@@ -19,6 +19,7 @@
 #include "display.h"
 #include "app_cfg.h"
 #include "app.h"
+#include "ble_app.h"    /* ble_app_quiesce / ble_app_resume：刷屏前断开 RF */
 
 /* 编译时注入的 Unix 时间；没注入时退回 2026-01-01 00:00:00 UTC */
 #ifndef BUILD_EPOCH
@@ -67,6 +68,16 @@ static void epd_ensure_init(void)
 /* 重画 + 刷屏（阻塞十几到二十几秒）*/
 static void app_refresh(void)
 {
+    /* ★ 照 v6 的做法：刷屏前把 RF 彻底停掉。
+     * 日常固件是手机写时间触发刷屏的，写完成瞬间 BLE 连接还活着，
+     * 链路层在中断里每 25~50ms 应答一次连接事件，主循环阻塞也照发，
+     * 射频尖峰叠到 EPD 升压电流上 -> 峰值偶尔 >20mA，电池压降后刷屏出错。
+     * v6 从头到尾没被连接过，所以只有 8~9mA。这里主动断连 + 关广播，
+     * 让日常固件刷屏时和 v6 处于同一条件。*/
+#if CFG_REFRESH_RF_OFF
+    ble_app_quiesce();
+#endif
+
     epd_ensure_init();
     calendar_draw(app_time_now());
     (void)display_present();   /* 内部已等 BUSY 释放，可以立刻发深睡命令 */
@@ -76,6 +87,10 @@ static void app_refresh(void)
      * 否则屏收不到命令，表现是"刷过一次之后再刷白屏"。*/
     EPD_DeInit();
     s_epd_inited = 0;
+
+#if CFG_REFRESH_RF_OFF
+    ble_app_resume();          /* 恢复广播，手机重新连上后可以继续对时 */
+#endif
 }
 
 void app_init(void)

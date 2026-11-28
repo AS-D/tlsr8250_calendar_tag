@@ -95,6 +95,43 @@
  * 0 = 正常固件。定位完必须改回 0。*/
 #define CFG_DIAG_PURE_SLEEP     0
 
+/* 最小刷屏程序：完全绕开 BLE 栈 / 走时 / 对时 / app_loop，
+ * 只做「时钟 + GPIO -> PB1 拉低常供电 -> EPD_Init -> 三色条 -> EPD_Display」。
+ * 用于排查是否有其它程序干扰刷屏。1 = 最小刷屏；0 = 正常固件。
+ * 用 #ifndef 包裹，允许 build.ps1 -MinRefresh 从命令行覆盖。 */
+#ifndef CFG_MIN_REFRESH
+#define CFG_MIN_REFRESH         0
+#endif
+
+/* 最小刷屏对照版 v5：只复现 v3 失败版的裸框架，但把刷屏前断电时间
+ * 从 500ms 拉到 2000ms，用来验证 v1~v3 失败是否只是“放电不彻底”。
+ * 1 = v5 裸框架 + 2 秒断电；0 = v4 完整框架。 */
+#ifndef CFG_MIN_V5
+#define CFG_MIN_V5              0
+#endif
+
+/* 最小刷屏对照版 v6：从已成功的 v4 完整框架出发，只把 EPD_WaitBusy()
+ * 从 blt_sleep_process 睡眠轮询改成纯 clock_time 轮询，用来判断
+ * “刷屏期间让芯片睡”本身是否就是必要条件。 */
+#ifndef CFG_MIN_POLL
+#define CFG_MIN_POLL            0
+#endif
+
+/* ── 日常固件：刷屏期间停 RF（照 v6 验证过的低电流做法）──────────────────
+ * v6 实测：电池供电能正常刷，刷屏峰值电流只有 8~9mA（还带着 LED）。
+ * 关键不是初始化差异，而是 v6 的 BUSY 等待走纯 clock_time 轮询，
+ * 不调 blt_sleep_process() —— 刷屏那十几秒里 RF 一次都不发射。
+ * 日常固件原来靠 blt_sleep_process()/EPD_Pump() 在刷屏期间维持广播，
+ * 每次发射的尖峰叠加在 EPD 升压电流上，峰值高、CR2450 内阻压降大，
+ * 电池供电就容易刷失败。
+ *
+ * 1 = 刷屏全程停 RF：EPD_WaitBusy() 用纯轮询，settle 阶段也不推 BLE 栈。
+ *     代价是刷屏这十几秒手机搜不到/连不上，刷完立刻恢复广播。
+ * 0 = 老行为：刷屏期间照常广播（峰值电流高）。 */
+#ifndef CFG_REFRESH_RF_OFF
+#define CFG_REFRESH_RF_OFF      1
+#endif
+
 /* 时区（小时）。**显示日期和"跨天刷新"共用这一个值**，
  * 改这里日历和跨天判断会一起变，不会出现"屏上是 1 号、逻辑还在 31 号"。
  * 中国 = 8。*/

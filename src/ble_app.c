@@ -125,6 +125,10 @@ typedef struct {
     u8  value;
 } att_write_pkt_t;
 
+/* 最近一次对时的 connHandle：刷屏前要用它断开这条连接。
+ * ATT 回调（中断上下文）里写入，主循环 app_refresh 里读。*/
+static volatile u16 s_ts_conn_handle = 0;
+
 /**
  * @brief 对时特征被写：协议 0x01 + Unix 秒（小端 4 字节）
  * 注意这里在 ATT 回调（中断上下文）里，只把值递给应用层，绝不做 flash/刷屏。
@@ -136,7 +140,8 @@ static int on_ts_write(u16 connHandle, void *p)
     u8  *v  = &w->value;
     unsigned int epoch;
 
-    (void)connHandle;
+    s_ts_conn_handle = connHandle;   /* 记下来：刷屏前要用它断开这条连接 */
+
     /* 合法包至少 opcode(1)+handle(2)+value(5)=8 字节。畸形短包先挡掉，
      * 否则 l2capLen-3 会下溢成 655xx，绕过 len<5 检查去读越界内存。*/
     if (w->l2capLen < 8) return 0;
@@ -170,6 +175,41 @@ static const attribute_t my_Attributes[] = {
     {0, ATT_PERMISSIONS_RDWR, 16, 1, (u8 *)tsDataUUID, tsDataValue, (att_readwrite_callback_t)&on_ts_write, 0},
     {0, ATT_PERMISSIONS_READ, 2, sizeof(tsDataDesc), (u8 *)&userdesc_UUID, (u8 *)tsDataDesc, 0, 0},
 };
+
+/* ══════════════════════════════════════════════════════════════════════════
+ *  刷屏前的 RF 静默：断开连接 + 关广播
+ *
+ *  v6 最小刷屏程序从头到尾没有手机连上来过，刷屏时 RF 完全不发射，
+ *  所以峰值只有 EPD 升压电流的 8~9mA。日常固件是"手机对时写时间"触发
+ *  刷屏的，写完成的瞬间连接还活着，链路层每 25~50ms 就要应答一次连接
+ *  事件（在中断里发，主循环阻塞也照发），射频尖峰叠加到 EPD 电流上，
+ *  实测偶尔冲到 20mA 以上，CR2450 压降后刷屏出错。
+ *
+ *  所以刷屏前必须主动断连，刷完再恢复广播。
+ * ══════════════════════════════════════════════════════════════════════════ */
+void ble_app_quiesce(void)
+{
+    unsigned int t0;
+
+    ble_app_adv(0);                         /* 先关广播，别再被扫到/连上 */
+    if (s_ts_conn_handle) {
+        blc_ll_disconnect(s_ts_conn_handle, HCI_ERR_REMOTE_USER_TERM_CONN);
+        s_ts_conn_handle = 0;
+    }
+
+    /* 断连是异步的：链路层要等下一个连接事件（25~50ms）才真正结束，
+     * 期间中断里还在发应答包。必须等连接数归零再让刷屏开始，否则
+     * 头几十毫秒照样有射频尖峰。最多等 500ms，超时也继续（不让刷屏卡死）。
+     * 这里不调 blt_sleep_process()，避免它把射频重新唤醒。*/
+    t0 = clock_time();
+    while (blc_ll_getCurrentConnectionNumber() > 0 &&
+           (unsigned int)(clock_time() - t0) < 500u * 16u) { }
+}
+
+void ble_app_resume(void)
+{
+    ble_app_adv(1);                         /* 刷完恢复广播，手机可重新连上对时 */
+}
 
 /* ══════════════════════════════════════════════════════════════════════════
  *  事件回调（只做最小必要处理）

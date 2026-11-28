@@ -88,6 +88,29 @@
 #define EPD_PIN_PWR       GPIO_PB1
 #define EPD_PWR_ACTIVE_LEVEL  0     /* P-channel: LOW enables the rail        */
 
+/* 照原厂固件设置 PB1：初始化时拉低一次，之后保持低不再断电。
+ * 1 = PB1 常低（原厂行为）。EPD_InitGpio() 里拉低上电，EPD_DeInit() 不再
+ *     拉高，升压轨一直开着；屏控仍收 0x10 进 deep sleep。
+ * 0 = 断电版行为。EPD_DeInit() 发完 0x10 后把 PB1 拉高，彻底切断升压轨
+ *     （待机最省电，但要保证刷屏前重新上电）。*/
+#define EPD_PWR_LATCH_LOW  0   /* 默认：断电版（已验证可靠）；实验常低改 1 */
+
+/* 刷屏前先断一次电再上电，用来触发升压轨 POR。
+ * 1 = 每次 EPD_InitGpio() 开机/刷屏前，先把 PB1 拉高断电 EPD_PWR_PULSE_MS，
+ *     再拉低上电。D152 实测常低时只有 2.7V（升压没起），断电重上电能冲到
+ *     20V —— 这一脉冲就是复现断电版的 POR，但刷完保持常低（省电）。
+ * 0 = 不插脉冲，PB1 只在 DeInit 时拉高（原断电版行为）。*/
+#define EPD_PWR_PULSE_ON_INIT  0
+#define EPD_PWR_PULSE_MS       200
+
+/* ATC_TLSR_Paper 参考：三色屏必须显式启动屏控内部 charge pump。
+ * 该项目的 4 个彩色屏驱动（bwr_213/bwr_350/bwy_350/ice）全部在每次
+ * Display 前发 0x74/0x7E/0x0C/0x21 + 一次 0xB1 预热刷新；纯 BW 屏才省略。
+ * 我们此前只发 0x12+0x01+0x11+0x44+0x45+0x3C+0x18，缺了升压配置，
+ * 实测 D152 停在 2.7V（charge pump 没起振）。
+ * 1 = 按 ATC 完整序列初始化；0 = 旧序列（已验证断电版能刷）。*/
+#define CFG_ATC_BOOST_INIT  0   /* 实验常低版改 1；断电版默认 0 */
+
 /* BS1 interface select: NOT traced.  Standard 24-pin 2.13" modules hard-wire
  * BS1 to select 4-wire SPI on the module itself.  Disable GPIO control.      */
 #define EPD_USE_BS1_PIN    0

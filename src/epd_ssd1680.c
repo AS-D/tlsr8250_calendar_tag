@@ -110,11 +110,22 @@ void EPD_WaitBusy(int max_ms)
         unsigned int t0 = clock_time();
         unsigned int dt;
 
+#if (CFG_MIN_REFRESH && (CFG_MIN_V5 || CFG_MIN_POLL)) || CFG_REFRESH_RF_OFF
+        /* 纯软件空转 1ms 轮询 BUSY，不进 SDK 睡眠流程：
+         *  · v5/v6 裸框架没有初始化 BLE 栈，调 blt_sleep_process 会拿一个
+         *    没排定的 wakeup tick 直接返回、32M 全速空转；
+         *  · 日常固件开 CFG_REFRESH_RF_OFF 时走同一条路，目的是刷屏期间
+         *    RF 完全不发射，把广播尖峰从 EPD 升压电流上拿掉（v6 实测
+         *    峰值只有 8~9mA，电池供电也能刷）。 */
+        while (clock_time() - t0 < 16000u) { }
+#else
         /* 屏自己在刷这 20 秒，MCU 没什么事做。交给 SDK 的睡眠流程：
-         * 它会睡到下一个 BLE 事件（广播间隔约 200ms），醒来把射频重新配好，
-         * 广播继续发 —— 这样刷屏期间手机照样扫得到、也连得上。*/
+         * 它会睡到下一个 BLE 事件（广播间隔约 1s），醒来把射频重新配好，
+         * 广播继续发 —— 这样刷屏期间手机照样扫得到、也连得上。
+         * 代价是每次发射的尖峰会叠加到刷屏电流上，电池供电时压降更大。*/
         blt_sleep_process();
         pm_tim_recover(pm_get_32k_tick());
+#endif
 
         dt = (clock_time() - t0) / 16000u;      /* 16MHz tick -> ms */
         if (dt == 0) dt = 1;
