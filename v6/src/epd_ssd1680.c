@@ -172,6 +172,11 @@ void EPD_InitGpio(void)
 #if EPD_USE_PWR_PIN
     gpio_set_func(EPD_PIN_PWR, AS_GPIO);
     gpio_set_output_en(EPD_PIN_PWR, 1);
+#if CFG_PWR_INVERT_REFRESH
+    /* 反相实验：刷屏全程保持 PB1 断电（高），不拉低上电，直接发命令；
+     * 拉低上电的动作挪到 main.c 里 EPD_Display() 之后执行。 */
+    gpio_write(EPD_PIN_PWR, !EPD_PWR_ACTIVE_LEVEL);
+#else
 #if EPD_PWR_PULSE_ON_INIT
     /* 先断电再上电，给升压轨一次 POR。实测 PB1 常低时 D152 只有 2.7V、屏
      * 刷不出；断电重上电能冲到 20V。这里用一段短暂的断电脉冲复现那个
@@ -183,6 +188,7 @@ void EPD_InitGpio(void)
      * charge C153 before the controller is reset / addressed. */
     gpio_write(EPD_PIN_PWR, EPD_PWR_ACTIVE_LEVEL);
     EPD_DELAY_MS(20);
+#endif
 #endif
 }
 

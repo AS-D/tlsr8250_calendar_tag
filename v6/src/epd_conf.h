@@ -103,6 +103,11 @@
 #define EPD_PWR_PULSE_ON_INIT  0
 #define EPD_PWR_PULSE_MS       200
 
+/* 反相实验：刷屏期间 PB1 保持断电（高），直接发命令刷屏，Display 之后才
+ * 拉低上电。用来验证"断电时屏控收不到 SPI 命令、BUSY 不会拉起"的预期。
+ * 1 = 反相实验；0 = 正常断电版。*/
+#define CFG_PWR_INVERT_REFRESH  1
+
 /* ATC_TLSR_Paper 参考：三色屏必须显式启动屏控内部 charge pump。
  * 该项目的 4 个彩色屏驱动（bwr_213/bwr_350/bwy_350/ice）全部在每次
  * Display 前发 0x74/0x7E/0x0C/0x21 + 一次 0xB1 预热刷新；纯 BW 屏才省略。

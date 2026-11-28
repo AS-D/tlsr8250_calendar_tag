@@ -136,9 +136,30 @@ int main(void)
     user_init();        /* led灭 + wd_stop + flash配置 + BLE + app_init(屏断电) */
     irq_enable();
 
+#if CFG_PWR_INVERT_REFRESH
+    /* 反相实验：先补一次开机 POR（拉低上电 20ms → 拉高断电），
+     * 之后刷屏全程保持 PB1 断电，命令照发，Display 结束才拉低。 */
+    gpio_set_func(GPIO_PB1, AS_GPIO);
+    gpio_set_output_en(GPIO_PB1, 1);
+    gpio_write(GPIO_PB1, 0); WaitMs(20);
+    gpio_write(GPIO_PB1, 1);
+#endif
+
     HB(2, 400);         /* 初始化完成：慢闪 2 下 */
 
     /* ---- 复现断电版的 app_refresh()：EPD_Init → 刷 → DeInit ---- */
+#if CFG_PWR_INVERT_REFRESH
+    EPD_Init();         /* PB1 保持高（断电），RST + 0x12 + 配置命令照发 */
+    HB(3, 120);         /* EPD_Init 完成，开始刷：快闪 3 下 */
+    {
+        /* 验证版：全白（bw 全 0 / red 全 0），与残留三色条明显区分。
+         * 若最终屏变全白 → 断电发命令确实生效；若还是三色条 → 是残留假象。 */
+        EPD_Clear();                /* = EPD_Display(NULL, NULL) 全白无红 */
+        EPD_DeInit();               /* 0x10 深睡（屏收不到），PB1 保持高 */
+        gpio_write(GPIO_PB1, 0);    /* ★ 刷完才拉低上电 */
+        WaitMs(20);
+    }
+#else
     EPD_Init();         /* PB1 重新拉低上电 → RST → 0x12 → 配置 */
     HB(3, 120);         /* EPD_Init 完成，开始刷：快闪 3 下 */
 
@@ -149,6 +170,7 @@ int main(void)
         EPD_Display(bw, red);                   /* 内部等 BUSY 释放 */
         EPD_DeInit();                           /* 断电版：0x10 深睡 + PB1 拉高 */
     }
+#endif
 
 #if (CFG_MIN_POLL)
     /* 用灯色报告 BUSY 计时结果，定位“屏没响应”还是“刷完但看不见” */

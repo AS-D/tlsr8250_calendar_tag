@@ -88,6 +88,12 @@
 #define EPD_PIN_PWR       GPIO_PB1
 #define EPD_PWR_ACTIVE_LEVEL  0     /* P-channel: LOW enables the rail        */
 
+/* PB1 反相时序（v6 反相版实测：断电态发命令照样能刷屏）：
+ * =1  InitGpio 拉高断电、命令断电下发，DeInit 刷完拉低恢复常低待机（省电）
+ * =0  传统断电版：InitGpio 拉低上电，DeInit 拉高断电
+ * 实测 v6 calendar_tag_v6_invert.bin 能正常刷屏且画面变动，照此改日常固件。*/
+#define CFG_PWR_INVERT_REFRESH  1
+
 /* BS1 interface select: NOT traced.  Standard 24-pin 2.13" modules hard-wire
  * BS1 to select 4-wire SPI on the module itself.  Disable GPIO control.      */
 #define EPD_USE_BS1_PIN    0

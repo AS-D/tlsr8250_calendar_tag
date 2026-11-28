@@ -172,10 +172,17 @@ void EPD_InitGpio(void)
 #if EPD_USE_PWR_PIN
     gpio_set_func(EPD_PIN_PWR, AS_GPIO);
     gpio_set_output_en(EPD_PIN_PWR, 1);
+#if CFG_PWR_INVERT_REFRESH
+    /* 反相时序：PB1 保持高（升压轨断电），RST/命令/BUSY 全在这一状态下完成。
+     * v6 calendar_tag_v6_invert.bin 实测能正常刷屏且画面变动。
+     * 刷完由 EPD_DeInit() 拉低恢复常低待机。 */
+    gpio_write(EPD_PIN_PWR, !EPD_PWR_ACTIVE_LEVEL);
+#else
     /* P-channel LOW = rail ON.  Give the boost (L150/D150/D151) time to
      * charge C153 before the controller is reset / addressed. */
     gpio_write(EPD_PIN_PWR, EPD_PWR_ACTIVE_LEVEL);
     EPD_DELAY_MS(20);
+#endif
 #endif
 }
 
@@ -291,9 +298,15 @@ void EPD_DeInit(void)
     EPD_DELAY_MS(2);           /* let 0x10 land before cutting the rail */
 
 #if EPD_USE_PWR_PIN
+#if CFG_PWR_INVERT_REFRESH
+    /* 反相时序收尾：刷完拉低 PB1，升压轨上电、保持常低。
+     * 屏控已发 0x10 进深睡，轨上电后靠屏控深睡把电流压到最低。 */
+    gpio_write(EPD_PIN_PWR, EPD_PWR_ACTIVE_LEVEL);
+#else
     /* P-channel HIGH = rail OFF: kill the whole boost, not just the
      * controller's deep sleep.  This is the big idle-current saving. */
     gpio_write(EPD_PIN_PWR, !EPD_PWR_ACTIVE_LEVEL);
+#endif
 #endif
 }
 
