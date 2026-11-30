@@ -4,7 +4,7 @@
 
 TEL_CHIP := -DCHIP_TYPE=CHIP_TYPE_8258
 # ble_sdk 绝对路径（git-bash 正斜杠）
-TEL_PATH ?= F:/openSource/aesl0213c_src/aesl0213c-tlsr8250-master/examples/ble_sdk
+TEL_PATH ?= F:/openSource/aesl0213c-tlsr8250/examples/ble_sdk
 LIBS := -llt_8258
 
 PROJECT_NAME := ble8ua
