@@ -77,22 +77,20 @@
 #define EPD_PIN_RST     GPIO_PA1    /* FPC pin10 RES -> chip pin4 (active lo)*/
 #define EPD_PIN_BUSY    GPIO_PA0    /* FPC pin9  BUSY-> chip pin3            */
 
-/* Panel supply switch -- TRACED 2026-11-25.
- * PB1 -> R10 -> Q3 gate.  Q3 = A1SHB / PW2301A P-channel MOSFET:
- *   source = battery+, drain = boost input, gate low = ON, high = OFF.
- * PB1 is QFN32 pin 6 (PWM4/UART_TX/sar_aio), legal and previously unused.
- * Enabling this lets us kill the boost rail after each refresh: EPD_InitGpio
- * drives it low (ON) before init; EPD_DeInit drives it high (OFF) after sleep.
- * If a board turns out to differ, set EPD_USE_PWR_PIN back to 0 to revert.   */
+/* Panel supply switch -- 极性实测确认 2026-11-30（此前记录反了）：
+ *     PB1 = 1 → 屏通电      PB1 = 0 → 断电
+ * PB1 经 R10 接 Q3（A1SHB / PW2301A）栅极，Q3 source 接电池+、drain 供 boost
+ * （L150/D150/D151）。极性按实测定，不再按器件类型推断。
+ *
+ * ★ 这个宏必须和实测一致：EPD_InitGpio() 写 EPD_PWR_ACTIVE_LEVEL 上电，
+ *   EPD_DeInit() 写它的取反断电。值写反的结果是"刷屏时断电、待机时通电"，
+ *   现象正好是刷不出图 + 待机几百 µA —— 之前那一整轮排查就是这么来的。
+ *
+ * PB1 是 QFN32 的 pin 6，合法且原先空闲。
+ * 若换到接法不同的板子，把 EPD_USE_PWR_PIN 置 0 即退回"屏常供电"。         */
 #define EPD_USE_PWR_PIN   1
 #define EPD_PIN_PWR       GPIO_PB1
-#define EPD_PWR_ACTIVE_LEVEL  0     /* P-channel: LOW enables the rail        */
-
-/* PB1 反相时序（v6 反相版实测：断电态发命令照样能刷屏）：
- * =1  InitGpio 拉高断电、命令断电下发，DeInit 刷完拉低恢复常低待机（省电）
- * =0  传统断电版：InitGpio 拉低上电，DeInit 拉高断电
- * 实测 v6 calendar_tag_v6_invert.bin 能正常刷屏且画面变动，照此改日常固件。*/
-#define CFG_PWR_INVERT_REFRESH  1
+#define EPD_PWR_ACTIVE_LEVEL  1     /* 实测：高电平通电                      */
 
 /* BS1 interface select: NOT traced.  Standard 24-pin 2.13" modules hard-wire
  * BS1 to select 4-wire SPI on the module itself.  Disable GPIO control.      */

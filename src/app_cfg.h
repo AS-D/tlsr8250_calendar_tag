@@ -15,7 +15,14 @@
 #ifndef CHIP_TYPE
 #define CHIP_TYPE               CHIP_TYPE_825x
 #endif
-#define CLOCK_SYS_CLOCK_HZ      32000000        /* 32MHz 晶振 */
+/* 系统时钟，**不是晶振频率**。板上晶振是 24.000MHz（丝印 24.000CZ），
+ * TLSR825x 用 PLL 倍频：32MHz = 24M × 4/3，合法。
+ * 这个 SDK 的默认值也是 32000000（app_common.h 的兜底 define）。
+ * 但 SDK 的 clock_time_exceed() 把 1µs 写死成 16 个 tick，也就是说它预期
+ * 系统定时器跑 16MHz；这个假设到底和 32MHz 主频配不配，还**没有实测过**。
+ * 若实际定时器不是 16MHz，所有 WaitMs/sleep_us 和 EPD_WaitBusy 里的
+ * /16000 会一起成比例跑偏 —— 那才是要一起改的，光改这个数不够。*/
+#define CLOCK_SYS_CLOCK_HZ      32000000
 
 /* ── BLE 连接规模与缓冲（只做从机，保留 1 个主机槽给协议栈用）────────── */
 #define ACL_CENTRAL_MAX_NUM     1
