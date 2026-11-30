@@ -259,3 +259,13 @@ python tools\preview.py --date 2026-11-19 --mv 3340 --out out\calendar_preview.p
 - **刷屏那 ~20 秒 BLE 会断**：`display_present()` 是阻塞的，链路层靠中断维持但上层不动。
   对时数据在刷屏前已经收完并落盘，所以断开不影响结果，只是手机端会看到连接断开。
 - **`CFG_DAY_REFRESH 0` 时高亮不动**：见 3.2 的取舍说明。
+
+低功耗版本：
+  ble8ua/ — 完整源码工程，编译命令：
+  bash
+  cd ble8ua
+  export PATH="/c/TelinkIoTStudio/opt/tc32/bin:/c/TelinkIoTStudio/bin:$PATH"
+  /c/TelinkIoTStudio/bin/make.exe
+
+参考项目（致谢）
+  https://github.com/hungtcs/aesl0213c-tlsr8250 
