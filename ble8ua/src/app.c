@@ -171,6 +171,16 @@ static void setup_advertising(void)
     adv[i++] = ADV_NAME_LEN + 1; adv[i++] = 0x09;   /* DT_COMPLETE_LOCAL_NAME */
     memcpy(&adv[i], s_dev_name, ADV_NAME_LEN); i += ADV_NAME_LEN;
     bls_ll_setAdvData(adv, (u8)i);
+
+    /* Scan Response 必须显式设置：否则 SDK 库默认 scan rsp 里带
+     * "Telink Remote"（Complete Local Name），手机扫描读到它，
+     * 现象就是搜到的名字是 telink remote 而不是 calendar_tag。
+     * 开源原版 app.c 也设了 scan rsp，移植时漏掉，这里补回。 */
+    u8 rsp[32];
+    int j = 0;
+    rsp[j++] = ADV_NAME_LEN + 1; rsp[j++] = 0x09;   /* Complete Local Name */
+    memcpy(&rsp[j], s_dev_name, ADV_NAME_LEN); j += ADV_NAME_LEN;
+    bls_ll_setScanRspData(rsp, (u8)j);
 }
 
 static void init_identity(void)
