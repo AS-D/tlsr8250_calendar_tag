@@ -257,6 +257,8 @@ Web Bluetooth 只在**安全上下文**可用：`https` 或 `localhost / 127.0.0
 
 > 页面在运行时读取 `location.origin` 显示当前地址，没有硬编码 IP。
 
+在线工具https://bletool.215211.xyz/
+
 ### 5.3 UUID 对应
 
 | 用途 | Service | Characteristic |
