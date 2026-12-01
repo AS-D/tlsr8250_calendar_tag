@@ -10,6 +10,7 @@
 #include "tl_common.h"
 #include "drivers.h"
 #include "stack/ble/ble.h"
+#include "stack/ble/service/ble_ll_ota.h"
 #include "app_config.h"
 #include "epd_ssd1680.h"
 #include "display.h"
@@ -21,7 +22,7 @@
 #define MAC_ADDR              0x76000          /* 原厂 MAC 存放地址 */
 #define ADV_NAME_CHARS        'c','a','l','e','n','d','a','r','_','t','a','g'
 #define ADV_NAME_LEN          12
-#define CFG_ADV_INTERVAL      ADV_INTERVAL_1S  /* 1s，深睡节拍器 */
+#define CFG_ADV_INTERVAL      ADV_INTERVAL_10_24S  /* 10.24s，SDK 最长广播间隔（OTA 测试用） */
 
 /* ---------------- BLE RX/TX FIFO：必须在 16K retention 段 ---------------- */
 _attribute_data_retention_ u8 blt_rxfifo_b[200 * 4] = {0};
@@ -36,6 +37,7 @@ _attribute_data_retention_ static u8  s_dev_name[16] = "calendar_tag";
 /* 运行时状态：唤醒后重建即可 */
 static volatile int s_ble_connected = 0;
 static volatile int s_pending_refresh = 0;   /* 对时/跨天后置 1，main_loop 刷屏 */
+static volatile int s_ota_active = 0;        /* OTA 进行中：禁止睡眠，保持全速+RF */
 
 /* ---------------- GATT UUID ---------------- */
 static const u16 primaryServiceUUID = GATT_UUID_PRIMARY_SERVICE;
@@ -49,6 +51,13 @@ static const u16 my_appearance      = 0x0000;
 /* 对时服务：沿用 Telink SPP UUID，手机端既有脚本不用改 */
 static const u8 tsServiceUUID[16] = TELINK_SPP_UUID_SERVICE;
 static const u8 tsDataUUID[16]    = TELINK_SPP_DATA_CLIENT2SERVER;
+
+/* Telink 标准 OTA 服务：升级工具（Telink BDT / 手机 OTA）按此 UUID 识别 */
+static const u8 otaServiceUUID[16] = TELINK_OTA_UUID_SERVICE;
+static const u8 otaCharUUID[16]    = TELINK_SPP_DATA_OTA;
+static const u8 otaDescStr[]       = "OTA";
+static const u8 propOTA            = CHAR_PROP_READ | CHAR_PROP_WRITE_WITHOUT_RSP;
+static u8 s_ota_val[20] = {0};
 
 static const u8 propRead    = CHAR_PROP_READ;
 static const u8 propWriteNR = CHAR_PROP_WRITE_WITHOUT_RSP;
@@ -70,8 +79,10 @@ static const u8 tsDataCharVal[19] = {
     0x07,0x06,0x05,0x04,0x03,0x02,0x01,0x00
 };
 
-/* 写回调前置声明（属性表引用它，定义在后面）*/
+/* 写回调前置声明（属性表引用它们，定义在后面）*/
 static int on_ts_write(void *p);
+static int my_ota_write(void *p);
+static void update_pm_mask(void);
 
 /* 特征 backing value */
 static u8 s_ts_value[20] = {0};
@@ -79,8 +90,12 @@ static const u8 tsDesc[] = "timestamp";
 
 enum {
     ATT_H_START = 0,
+    /* GAP: 1..5 */
     GAP_PS_H, GAP_NAME_CD_H, GAP_NAME_DP_H, GAP_APPEAR_CD_H, GAP_APPEAR_DP_H,
+    /* 对时 Service: 6..9 */
     TS_PS_H, TS_CD_H, TS_DP_H, TS_DESC_H,
+    /* Telink OTA Service: 10..13 */
+    OTA_PS_H, OTA_CD_H, OTA_DP_H, OTA_DESC_H,
     ATT_END_H,
 };
 
@@ -100,6 +115,12 @@ static attribute_t my_Attributes[] = {
     { 0, ATT_PERMISSIONS_READ, 2, sizeof(tsDataCharVal), (u8 *)&characterUUID, (u8 *)tsDataCharVal, 0, 0 },
     { 0, ATT_PERMISSIONS_RDWR, 16, sizeof(s_ts_value), (u8 *)tsDataUUID, s_ts_value, on_ts_write, 0 },
     { 0, ATT_PERMISSIONS_READ, 2, sizeof(tsDesc) - 1, (u8 *)&userDescUUID, (u8 *)tsDesc, 0, 0 },
+
+    /* Telink 标准 OTA Service (10..13)：照抄开源 05_ble_epd */
+    { 4, ATT_PERMISSIONS_READ, 2, 16, (u8 *)&primaryServiceUUID, (u8 *)otaServiceUUID, 0, 0 },
+    { 0, ATT_PERMISSIONS_READ, 2, 1, (u8 *)&characterUUID, (u8 *)&propOTA, 0, 0 },
+    { 0, ATT_PERMISSIONS_RDWR, 16, sizeof(s_ota_val), (u8 *)otaCharUUID, s_ota_val, my_ota_write, otaRead },
+    { 0, ATT_PERMISSIONS_READ, 2, sizeof(otaDescStr) - 1, (u8 *)&userDescUUID, (u8 *)otaDescStr, 0, 0 },
 };
 
 /* ---------------- 对时写回调 ---------------- */
@@ -129,10 +150,31 @@ static int on_ts_write(void *p)
     return 0;
 }
 
+/* ---------------- OTA 回调 ---------------- */
+static int my_ota_write(void *p)
+{
+    s_ota_active = 1;
+    update_pm_mask();
+    return otaWrite(p);
+}
+
+static void on_ota_start(void)
+{
+    s_ota_active = 1;
+    update_pm_mask();
+}
+
+static void on_ota_result(int result)
+{
+    (void)result;
+    s_ota_active = 0;
+    update_pm_mask();
+}
+
 /* ---------------- PM mask：照抄开源 ---------------- */
 static void update_pm_mask(void)
 {
-    if (s_ble_connected || s_pending_refresh) {
+    if (s_ble_connected || s_ota_active || s_pending_refresh) {
         bls_pm_setSuspendMask(SUSPEND_DISABLE);
     } else {
         bls_pm_setSuspendMask(SUSPEND_ADV | DEEPSLEEP_RETENTION_ADV);
@@ -153,6 +195,7 @@ static void on_ble_terminate(u8 e, u8 *p, int n)
 {
     (void)e; (void)p; (void)n;
     s_ble_connected = 0;
+    s_ota_active = 0;    /* 连接中断：OTA 状态复位，避免卡在全速不睡 */
     update_pm_mask();
 }
 
@@ -239,6 +282,13 @@ void user_init_normal(void)
     bls_att_setAttributeTable((u8 *)my_Attributes);
     blc_att_setRxMtuSize(185);
     blc_l2cap_register_handler(blc_l2cap_packet_receive);
+
+    /* Telink OTA：dual-bank 124KB @ 0x00000 / 0x20000
+     * （bootAddr 在 main() 里 cpu_wakeup_init() 之前设置）。
+     * clearNewFwDataArea 只在冷启动调一次，deepRet 唤醒路径不碰它 —— 待机电流不受影响。 */
+    bls_ota_clearNewFwDataArea();
+    bls_ota_registerStartCmdCb(on_ota_start);
+    bls_ota_registerResultIndicateCb(on_ota_result);
 
     setup_advertising();
     bls_ll_setAdvParam(

@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Calendar Tag 蓝牙工具</title>
+<style>
+  :root{
+    --bg:#0b1120; --card:#151d2e; --card2:#1b2538; --line:#2a3550;
+    --txt:#e6edf7; --dim:#93a4bf; --accent:#4f8cff; --ok:#34d399;
+    --warn:#fbbf24; --err:#f87171; --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);
+    font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    padding:24px 16px 60px}
+  .wrap{max-width:760px;margin:0 auto}
+  header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:20px}
+  h1{font-size:20px;margin:0;font-weight:650;letter-spacing:.3px}
+  .badge{font:12px var(--mono);padding:5px 11px;border-radius:20px;
+    background:#3a2030;color:var(--err);border:1px solid #5c2b3a;white-space:nowrap}
+  .badge.on{background:#12332a;color:var(--ok);border-color:#1c5543}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;
+    padding:18px 20px;margin-bottom:16px}
+  .card h2{font-size:15px;margin:0 0 14px;font-weight:600;color:var(--txt);
+    display:flex;align-items:center;gap:8px}
+  .card h2 .n{font:11px var(--mono);background:var(--card2);color:var(--dim);
+    width:22px;height:22px;border-radius:6px;display:grid;place-items:center}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  button{font:inherit;font-weight:600;cursor:pointer;border:1px solid transparent;
+    border-radius:9px;padding:9px 16px;transition:.15s;color:#fff;background:var(--accent)}
+  button:hover:not(:disabled){filter:brightness(1.12)}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  button.ghost{background:var(--card2);border-color:var(--line);color:var(--txt)}
+  button.danger{background:#b94040}
+  label{font-size:13px;color:var(--dim)}
+  input[type=text],input[type=datetime-local]{font:14px var(--mono);background:var(--bg);
+    color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:9px 11px;flex:1;min-width:180px}
+  input[type=file]{font:13px var(--mono);color:var(--dim);max-width:100%}
+  input[type=file]::file-selector-button{font:inherit;padding:7px 12px;margin-right:10px;
+    border:1px solid var(--line);border-radius:8px;background:var(--card2);color:var(--txt);cursor:pointer}
+  .info{font:13px var(--mono);color:var(--dim);margin-top:10px;line-height:1.7}
+  .info b{color:var(--txt);font-weight:600}
+  .hint{font-size:12.5px;color:var(--dim);margin-top:9px}
+  .bar{height:8px;background:var(--card2);border-radius:5px;overflow:hidden;margin:12px 0 6px;
+    border:1px solid var(--line)}
+  .bar>i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--accent),var(--ok));
+    transition:width .25s;border-radius:5px}
+  .status{font:13px var(--mono);color:var(--dim)}
+  #log{font:12px/1.65 var(--mono);background:var(--bg);border:1px solid var(--line);
+    border-radius:10px;padding:12px 14px;height:190px;overflow:auto;white-space:pre-wrap;color:#b9c8dd}
+  #log .t{color:var(--dim)}
+  #log .ok{color:var(--ok)} #log .err{color:var(--err)} #log .w{color:var(--warn)}
+  .sep{height:1px;background:var(--line);margin:14px 0}
+  .secwarn{display:none;background:#3a2030;border:1px solid #5c2b3a;color:var(--err);
+    border-radius:10px;padding:11px 14px;margin-bottom:16px;font-size:13px;line-height:1.7}
+  .secwarn b{color:#fca5a5}
+  .secwarn code{font:12px var(--mono);background:var(--card);padding:1px 6px;border-radius:4px;color:var(--txt)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Calendar Tag 蓝牙工具</h1>
+    <span class="badge" id="badge">未连接</span>
+  </header>
+
+  <div class="secwarn" id="secwarn">
+    当前以 <b id="originTx">http://IP</b> 打开，属于非安全来源，浏览器会禁用 Web Bluetooth（点连接会失败）。
+    解决：Chrome / Edge 地址栏打开 <code>chrome://flags/#unsafely-treat-insecure-origin-as-secure</code>，
+    把 <code id="originCode">http://IP:端口</code> 填进去并重启浏览器；或直接在电脑上用 <code>http://127.0.0.1:8765</code> 打开。
+  </div>
+
+  <div class="card">
+    <h2><span class="n">1</span>连接设备</h2>
+    <div class="row">
+      <button id="btnConn">连接 calendar_tag</button>
+      <button id="btnDisc" class="ghost" disabled>断开</button>
+      <span class="status" id="devName"></span>
+    </div>
+    <div class="hint">设备广播名 calendar_tag。首次连接会弹出浏览器蓝牙选择器，请选名称以 calendar_tag 开头的设备。</div>
+  </div>
+
+  <div class="card">
+    <h2><span class="n">2</span>对时（写当前时间）</h2>
+    <div class="row">
+      <input type="text" id="tsInput" placeholder="留空=用当前时间；或填 Unix 秒 / 2026-12-01 09:30">
+      <button id="btnNow" class="ghost" disabled>取当前时间并写入</button>
+      <button id="btnSync" disabled>写入时间</button>
+    </div>
+    <div class="info" id="tsInfo">点「取当前时间并写入」直接用本机时间；也可在框里填时间/Unix 秒后点「写入时间」。设备收到后自动刷新日历。对时服务 UUID：<b>...1910 / ...2b11</b></div>
+  </div>
+
+  <div class="card">
+    <h2><span class="n">3</span>OTA 升级（Telink 双 bank）</h2>
+    <div class="row">
+      <input type="file" id="fwFile" accept=".bin">
+      <button id="btnOta" class="danger" disabled>开始升级</button>
+    </div>
+    <div class="info" id="fwInfo">选择编译出的 .bin（如 calendar_tag_ble8ua.bin）。升级写入 0x20000 bank，重启后生效。</div>
+    <div class="bar"><i id="otaBar"></i></div>
+    <div class="status" id="otaStatus">就绪</div>
+  </div>
+
+  <div class="card">
+    <h2><span class="n">›</span>日志</h2>
+    <div id="log"></div>
+  </div>
+</div>
+
+<script>
+"use strict";
+
+/* ---------- UUID（Web Bluetooth 标准 128-bit 格式，由 SDK 字节数组反序换算） ---------- */
+const UUID_TS_SVC  = "00010203-0405-0607-0809-0a0b0c0d1910"; // TELINK_SPP_UUID_SERVICE
+const UUID_TS_CHAR = "00010203-0405-0607-0809-0a0b0c0d2b11"; // TELINK_SPP_DATA_CLIENT2SERVER
+const UUID_OTA_SVC = "00010203-0405-0607-0809-0a0b0c0d1912"; // TELINK_OTA_UUID_SERVICE
+const UUID_OTA_CHAR= "00010203-0405-0607-0809-0a0b0c0d2b12"; // TELINK_SPP_DATA_OTA
+
+/* ---------- DOM ---------- */
+const $ = id => document.getElementById(id);
+const badge=$("badge"), devName=$("devName"), logBox=$("log");
+const btnConn=$("btnConn"), btnDisc=$("btnDisc"), btnSync=$("btnSync"), btnNow=$("btnNow"), btnOta=$("btnOta");
+
+let device=null, server=null, tsChar=null, otaChar=null, busy=false;
+
+function log(msg,cls){
+  const t=new Date().toLocaleTimeString("zh-CN",{hour12:false});
+  const line=document.createElement("div");
+  line.innerHTML=`<span class="t">${t}</span> `;
+  const s=document.createElement("span");
+  if(cls) s.className=cls;
+  s.textContent=msg;
+  line.appendChild(s);
+  logBox.appendChild(line);
+  logBox.scrollTop=logBox.scrollHeight;
+}
+function connected(on){
+  badge.textContent=on?"已连接":"未连接";
+  badge.classList.toggle("on",on);
+  btnConn.disabled=on||busy;
+  btnDisc.disabled=!on||busy;
+  btnSync.disabled=!on||busy;
+  btnNow.disabled=!on||busy;
+  btnOta.disabled=!on||busy||!$("fwFile").files.length;
+}
+function setBusy(b){ busy=b; connected(!!device&&!!server); }
+
+/* ---------- 连接 ---------- */
+/* 非安全来源时 Web Bluetooth 不可用，给出醒目提示 */
+if(!window.isSecureContext){
+  const origin=location.origin;
+  $("originTx").textContent=origin;
+  $("originCode").textContent=origin;
+  $("secwarn").style.display="block";
+}
+
+btnConn.onclick=async()=>{
+  if(!navigator.bluetooth){
+    log(window.isSecureContext
+      ? "当前浏览器不支持 Web Bluetooth，请用 Chrome / Edge 或安卓 Chrome"
+      : "非安全来源禁用了蓝牙，请按页面顶部提示把 "+location.origin+" 加入浏览器信任列表后重启浏览器","err");
+    return;
+  }
+  setBusy(true);
+  try{
+    log("正在搜索设备 calendar_tag ...");
+    device=await navigator.bluetooth.requestDevice({
+      filters:[{namePrefix:"calendar_tag"}],
+      optionalServices:[UUID_TS_SVC,UUID_OTA_SVC]
+    });
+    device.addEventListener("gattserverdisconnected",()=>{
+      server=null; tsChar=null; otaChar=null;
+      devName.textContent=""; connected(false);
+      log("设备已断开","w");
+    });
+    server=await device.gatt.connect();
+    devName.textContent=device.name||"calendar_tag";
+    log(`已连接 ${device.name||"设备"}`, "ok");
+    // 两个服务都探测，缺哪个只禁用对应功能
+    try{ const s=await server.getPrimaryService(UUID_TS_SVC);
+         tsChar=await s.getCharacteristic(UUID_TS_CHAR);
+         log("对时服务就绪","ok"); }
+    catch(e){ log("未找到对时服务："+e.message,"err"); }
+    try{ const s=await server.getPrimaryService(UUID_OTA_SVC);
+         otaChar=await s.getCharacteristic(UUID_OTA_CHAR);
+         log("OTA 服务就绪","ok"); }
+    catch(e){ log("未找到 OTA 服务："+e.message,"w"); }
+  }catch(e){
+    log("连接失败："+(e.message||e),"err");
+    device=null; server=null;
+  }finally{ setBusy(false); }
+};
+
+btnDisc.onclick=()=>{ if(device&&device.gatt.connected) device.gatt.disconnect(); };
+
+/* ---------- 对时 ---------- */
+function parseEpoch(str){
+  str=(str||"").trim();
+  if(!str) return Math.floor(Date.now()/1000);
+  if(/^\d+$/.test(str)) return parseInt(str,10);
+  const d=new Date(str.replace(" ","T"));
+  if(isNaN(d.getTime())) throw new Error("时间格式无法识别");
+  return Math.floor(d.getTime()/1000);
+}
+async function writeTime(epoch){
+  if(!tsChar){ log("对时特征不可用","err"); return; }
+  setBusy(true);
+  try{
+    if(epoch<1600000000) throw new Error("时间戳过早（<2020年）");
+    const v=new Uint8Array([0x01,
+      epoch&0xff,(epoch>>>8)&0xff,(epoch>>>16)&0xff,(epoch>>>24)&0xff]);
+    if(tsChar.writeValueWithoutResponse) await tsChar.writeValueWithoutResponse(v);
+    else if(tsChar.writeValueWithResponse) await tsChar.writeValueWithResponse(v);
+    else await tsChar.writeValue(v);
+    const human=new Date(epoch*1000).toLocaleString("zh-CN",{hour12:false});
+    log(`已写入 epoch=${epoch} (${human})，屏幕约 20 秒内刷新`, "ok");
+  }catch(e){ log("对时失败："+(e.message||e),"err"); }
+  finally{ setBusy(false); }
+}
+btnSync.onclick=async()=>{
+  let epoch;
+  try{ epoch=parseEpoch($("tsInput").value); }
+  catch(e){ log("对时失败："+(e.message||e),"err"); return; }
+  await writeTime(epoch);
+};
+btnNow.onclick=async()=>{
+  const epoch=Math.floor(Date.now()/1000);
+  const human=new Date(epoch*1000).toLocaleString("zh-CN",{hour12:false});
+  log(`取本机当前时间 ${human}，写入中...`);
+  $("tsInput").value=String(epoch);
+  await writeTime(epoch);
+};
+
+/* ---------- OTA：照搬开源 ota.ts 的 CRC / 分包格式 ---------- */
+function crc16Modbus(buf){
+  let crc=0xffff;
+  for(let i=0;i<buf.length;i++){
+    crc^=buf[i];
+    for(let j=0;j<8;j++){
+      const odd=crc&1; crc>>=1; if(odd) crc^=0xa001;
+    }
+  }
+  return crc&0xffff;
+}
+function hexBytes(hex){
+  const out=new Uint8Array(hex.length/2);
+  for(let i=0;i<out.length;i++) out[i]=parseInt(hex.substr(i*2,2),16);
+  return out;
+}
+function hex4(d){ return (d>>>0).toString(16).padStart(4,"0"); }
+function swap2(h){ return h.substring(2,4)+h.substring(0,2); }
+function blockHexCount(n){ return swap2(hex4(n)); }
+function blockCrc(h){ return swap2(hex4(crc16Modbus(hexBytes(h)))); }
+function buildBlock(padded,blk){
+  const s=blockHexCount(blk)+padded.substr(blk*32,32);
+  return s+blockCrc(s);
+}
+function buildEnd(count){ return "02ff"+blockHexCount(count-1)+blockHexCount((~(count-1))&0xffff); }
+
+function parseFirmware(buf){
+  const u=new Uint8Array(buf);
+  let hex="";
+  for(let i=0;i<u.length;i++) hex+=u[i].toString(16).padStart(2,"0");
+  if(u.length<16||hex.substr(16,8)!=="4b4e4c54")
+    throw new Error("不是有效的 Telink 固件（magic 应为 TLNK）");
+  if(hex.length%32!==0) hex+="f".repeat(32-(hex.length%32));
+  return {padded:hex,count:hex.length/32,size:u.length};
+}
+const delay=ms=>new Promise(r=>setTimeout(r,ms));
+
+$("fwFile").onchange=()=>{
+  btnOta.disabled=!device||!server||busy||!$("fwFile").files.length;
+  const f=$("fwFile").files[0];
+  if(f) $("fwInfo").textContent=`已选：${f.name}（${f.size} B），点击“开始升级”前请确认固件正确。`;
+};
+
+btnOta.onclick=async()=>{
+  if(!otaChar){ log("OTA 特征不可用","err"); return; }
+  const f=$("fwFile").files[0];
+  if(!f){ log("请先选择 .bin 文件","err"); return; }
+  setBusy(true);
+  $("otaBar").style.width="0%";
+  try{
+    const fw=parseFirmware(await f.arrayBuffer());
+    log(`固件校验通过：${fw.size} B / ${fw.count} 块`, "ok");
+    // 选文件时连接可能已断，自动重连
+    if(!device||!device.gatt.connected){
+      throw new Error("连接已断开，请重新连接后再升级");
+    }
+    if(!otaChar){
+      const s=await server.getPrimaryService(UUID_OTA_SVC);
+      otaChar=await s.getCharacteristic(UUID_OTA_CHAR);
+    }
+    async function write(hex){
+      const v=hexBytes(hex);
+      if(otaChar.writeValueWithoutResponse) await otaChar.writeValueWithoutResponse(v);
+      else if(otaChar.writeValueWithResponse) await otaChar.writeValueWithResponse(v);
+      else await otaChar.writeValue(v);
+    }
+    $("otaStatus").textContent="发送启动指令...";
+    log("发送 OTA 启动指令 00ff / 01ff");
+    await delay(300);
+    await write("00ff");
+    await write("01ff");
+    await delay(300);
+    const t0=Date.now();
+    for(let blk=0;blk<fw.count;blk++){
+      await write(buildBlock(fw.padded,blk));
+      if((blk+1)%8===0){ try{ await otaChar.readValue(); }catch(e){} }
+      if((blk+1)%16===0||blk===fw.count-1){
+        const pct=Math.round((blk+1)/fw.count*100);
+        $("otaBar").style.width=pct+"%";
+        $("otaStatus").textContent=`${blk+1}/${fw.count} 块（${pct}%）`;
+      }
+    }
+    await write(buildEnd(fw.count));
+    $("otaBar").style.width="100%";
+    const sec=((Date.now()-t0)/1000).toFixed(1);
+    $("otaStatus").textContent=`完成，耗时 ${sec}s，设备正在重启`;
+    log(`OTA 完成，耗时 ${sec}s，设备重启后新固件生效`, "ok");
+    log("注意：重启后需重新对时一次（走时状态会重置）","w");
+  }catch(e){ log("OTA 失败："+(e.message||e),"err"); $("otaStatus").textContent="失败"; }
+  finally{ setBusy(false); }
+};
+
+log("工具就绪。服务已绑定 "+location.host+"；蓝牙需 https / localhost 或已加入信任的非安全来源。");
+</script>
+</body>
+</html>

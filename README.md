@@ -219,7 +219,64 @@ python tools\time_bytes.py --date "2026-11-20 09:10"
 
 
 
-## 五、代码结构
+## 五、网页工具 webtool（对时 + OTA，浏览器通用）
+
+`webtool/index.html` 是一个**单文件网页工具**，用浏览器自带的 Web Bluetooth 直接连价签，
+不用装 App、也不要求 PC 有蓝牙。配合 **ble8ua（含 OTA 的低功耗版）** 使用：
+
+- **连接**：一键扫描广播名为 `calendar_tag` 的设备
+- **对时**：`取当前时间并写入` 按钮直接用本机当前时间；也可在输入框填 Unix 秒或
+  `2026-12-01 09:30` 后点 `写入时间`
+- **OTA**：选择编译出的 `.bin`，按 Telink 双 bank 协议升级（写 0x20000 bank，重启生效），
+  带进度条和 CRC 校验
+
+### 5.1 启动本地服务
+
+浏览器需要从一个页面发起蓝牙请求，所以先在 `webtool/` 目录起一个静态 HTTP 服务：
+
+```bash
+# 只在本机用（推荐，127.0.0.1 天然是安全来源）
+python3 -m http.server 8765 --bind 127.0.0.1
+
+# 绑定局域网 IP（手机/别的电脑也能访问，但要注意 5.2）
+python3 -m http.server 8765 --bind 192.168.1.29
+```
+
+然后打开 `http://127.0.0.1:8765/`（或 `http://192.168.1.29:8765/`）。
+
+### 5.2 安全来源（重要）
+
+Web Bluetooth 只在**安全上下文**可用：`https` 或 `localhost / 127.0.0.1`。
+用 `http://192.168.1.29` 这类局域网地址打开时，浏览器会**禁用蓝牙接口**——
+页面顶部会显示醒目提示，点连接也会给出中文错误。解决办法二选一：
+
+1. 在本机直接用 `http://127.0.0.1:8765` 打开，最省事；
+2. 要从手机/另一台电脑访问，用 Chrome / Edge 打开
+   `chrome://flags/#unsafely-treat-insecure-origin-as-secure`，
+   把 `http://192.168.1.29:8765` 填进去并**重启浏览器**。
+
+> 页面在运行时读取 `location.origin` 显示当前地址，没有硬编码 IP。
+
+### 5.3 UUID 对应
+
+| 用途 | Service | Characteristic |
+|---|---|---|
+| 对时 | `00010203-0405-0607-0809-0a0b0c0d1910` | `...2b11`（write without response） |
+| OTA | `00010203-0405-0607-0809-0a0b0c0d1912` | `...2b12`（write） |
+
+对时写的是 5 字节 `01 + epoch LE4`，和第四章用 nRF Connect 手动写完全等价。
+
+### 5.4 OTA 注意
+
+- 选 `out/calendar_tag_ble8ua*.bin`；工具按 **16 字节/包 + CRC16-Modbus + 结束帧** 发送，
+  完成后设备自动重启，头部 magic 必须是 `TLNK`，否则会拒绝。
+- 新固件写入 0x20000 bank，重启后生效；**刷完走时状态重置，要重新对时一次**。
+- 若某版固件把广播间隔改成了 `ADV_INTERVAL_10_24S`（10.24s），手机扫描发现设备会变慢
+  （平均约 5 秒、最长 10 秒），属预期；连上之后传输速度不受影响。
+- OTA 期间固件禁止睡眠、保持全速 + RF，电流会升高，刷完重上电即恢复待机低功耗。
+
+
+## 六、代码结构
 
 ```
 calendar_tag/
@@ -238,12 +295,15 @@ calendar_tag/
 │  ├─ epd_ssd1680.c/.h  屏驱动
 │  ├─ epd_conf.h        面板参数（引脚、几何、X 平移 6）
 │  └─ lunar.c/.h + lunar_table.h   农历换算与节气表
-└─ tools/
-   ├─ extract_u8g2_fonts.py  从 ink-tag 工程抠出 4 个 u8g2 字体 → src/font_u8g2.c
-   ├─ u8g2_py.py             PC 上的 u8g2 字体解码器（给 preview 用）
-   ├─ preview.py             PC 上复刻排版（同字体、同坐标），烧前先看
-   ├─ time_bytes.py          生成对时用的 5 字节（纯算，不连蓝牙）
-   └─ set_time.py            PC 蓝牙一键对时（bleak）
+├─ tools/
+│  ├─ extract_u8g2_fonts.py  从 ink-tag 工程抠出 4 个 u8g2 字体 → src/font_u8g2.c
+│  ├─ u8g2_py.py             PC 上的 u8g2 字体解码器（给 preview 用）
+│  ├─ preview.py             PC 上复刻排版（同字体、同坐标），烧前先看
+│  ├─ time_bytes.py          生成对时用的 5 字节（纯算，不连蓝牙）
+│  └─ set_time.py            PC 蓝牙一键对时（bleak）
+├─ webtool/
+│  └─ index.html            单文件网页工具：Web Bluetooth 对时 + OTA（见第五章）
+└─ ble8ua/                   完整源码工程：开源 ble_sdk 整包移植 + OTA（16K Deep Retention）
 ```
 
 看效果不用烧板子：
@@ -253,7 +313,7 @@ python tools\preview.py --date 2026-11-19 --mv 3340 --out out\calendar_preview.p
 ```
 
 
-## 六、已知限制
+## 七、已知限制
 - **断电就回到编译时刻**：时间只在 RAM、不落 flash，上电从 `BUILD_EPOCH` 起步。
   要断电也准，只能加 DS3231 这类 I2C RTC + 纽扣电池。
 - **刷屏那 ~20 秒 BLE 会断**：`display_present()` 是阻塞的，链路层靠中断维持但上层不动。
